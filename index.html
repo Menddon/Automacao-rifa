@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulador de Evolução Darwiniana</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a12;
+    color: #c8d0e0;
+    font-family: 'Segoe UI', Consolas, monospace;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ── Canvas area ── */
+  #canvas-wrap {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+  #world {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #0a0a12;
+  }
+
+  /* ── Tooltip ── */
+  #tooltip {
+    display: none;
+    position: absolute;
+    background: rgba(10,10,22,.92);
+    border: 1px solid #3a7bd5;
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 13px;
+    line-height: 1.6;
+    pointer-events: none;
+    z-index: 10;
+    min-width: 200px;
+    box-shadow: 0 0 20px rgba(58,123,213,.3);
+  }
+  #tooltip h3 {
+    color: #7eb8ff;
+    margin-bottom: 6px;
+    font-size: 14px;
+  }
+  #tooltip .gene { display: flex; justify-content: space-between; }
+  #tooltip .gene span:first-child { color: #8899aa; }
+  #tooltip .gene span:last-child { color: #e0e8f0; font-weight: 600; }
+  #tooltip .bar-wrap {
+    height: 4px;
+    background: #1a1a2e;
+    border-radius: 2px;
+    margin: 2px 0 4px;
+  }
+  #tooltip .bar {
+    height: 100%;
+    border-radius: 2px;
+  }
+
+  /* ── Sidebar ── */
+  #sidebar {
+    width: 340px;
+    background: #0e0e1a;
+    border-left: 1px solid #1a1a2e;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 16px;
+    gap: 14px;
+  }
+
+  #sidebar h1 {
+    font-size: 16px;
+    color: #7eb8ff;
+    text-align: center;
+    letter-spacing: 1px;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+  }
+  .stat-box {
+    background: #12122a;
+    border-radius: 8px;
+    padding: 10px;
+    text-align: center;
+  }
+  .stat-box .label { font-size: 10px; color: #556; text-transform: uppercase; letter-spacing: .5px; }
+  .stat-box .value { font-size: 20px; font-weight: 700; color: #7eb8ff; margin-top: 2px; }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .controls button {
+    flex: 1;
+    min-width: 70px;
+    padding: 8px 6px;
+    background: #1a1a3a;
+    border: 1px solid #2a2a4a;
+    color: #a0b0d0;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: inherit;
+    transition: background .15s, border-color .15s;
+  }
+  .controls button:hover { background: #252550; border-color: #3a7bd5; }
+  .controls button.active { background: #2a3a6a; border-color: #3a7bd5; color: #fff; }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .slider-row label { color: #556; white-space: nowrap; min-width: 100px; }
+  .slider-row input[type=range] { flex: 1; accent-color: #3a7bd5; }
+  .slider-row .val { color: #7eb8ff; min-width: 28px; text-align: right; font-weight: 600; }
+
+  /* Charts */
+  .chart-section h2 {
+    font-size: 12px;
+    color: #556;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-bottom: 6px;
+  }
+  .chart-canvas {
+    width: 100%;
+    height: 110px;
+    background: #0c0c1e;
+    border-radius: 6px;
+    border: 1px solid #1a1a2e;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    margin-top: 4px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 4px; }
+  .legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+</style>
+</head>
+<body>
+
+<div id="canvas-wrap">
+  <canvas id="world"></canvas>
+  <div id="tooltip"></div>
+</div>
+
+<div id="sidebar">
+  <h1>EVOLUCAO DARWINIANA</h1>
+
+  <div class="stats-grid">
+    <div class="stat-box"><div class="label">Geracao</div><div class="value" id="st-gen">0</div></div>
+    <div class="stat-box"><div class="label">Populacao</div><div class="value" id="st-pop">0</div></div>
+    <div class="stat-box"><div class="label">Tempo</div><div class="value" id="st-time">0:00</div></div>
+  </div>
+
+  <div class="controls">
+    <button id="btn-pause">&#9208; Pausar</button>
+    <button id="btn-speed">&#9654;&#9654; 5x</button>
+    <button id="btn-reset">&#8635; Resetar</button>
+  </div>
+
+  <div class="slider-row">
+    <label>Comida / tick</label>
+    <input type="range" id="sl-food" min="1" max="20" value="5">
+    <span class="val" id="sl-food-val">5</span>
+  </div>
+
+  <div class="slider-row">
+    <label>Mutacao %</label>
+    <input type="range" id="sl-mut" min="1" max="30" value="10">
+    <span class="val" id="sl-mut-val">10</span>
+  </div>
+
+  <div class="chart-section">
+    <h2>Genes Medios por Geracao</h2>
+    <canvas class="chart-canvas" id="chart-genes"></canvas>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#f06060"></div>Speed</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#60c0f0"></div>Vision</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f0c040"></div>Size</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#c060f0"></div>Aggression</div>
+    </div>
+  </div>
+
+  <div class="chart-section">
+    <h2>Populacao ao Longo do Tempo</h2>
+    <canvas class="chart-canvas" id="chart-pop"></canvas>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  CONFIG
+// ═══════════════════════════════════════════════════════════════
+const CFG = {
+  initialPop: 40,
+  maxPop: 300,
+  foodPerTick: 5,
+  foodEnergy: 40,
+  reproThreshold: 120,
+  reproCost: 60,
+  baseMeta: 0.15,
+  moveCostFactor: 0.02,
+  mutationRate: 0.10,
+  trailAlpha: 0.06,
+  starCount: 200,
+  corpseDecay: 600,
+  attackCooldown: 30,
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  GLOBALS
+// ═══════════════════════════════════════════════════════════════
+const canvas = document.getElementById('world');
+const ctx = canvas.getContext('2d');
+const tooltip = document.getElementById('tooltip');
+
+let W, H;
+let creatures = [];
+let foods = [];
+let corpses = [];
+let stars = [];
+let paused = false;
+let speedUp = false;
+let tick = 0;
+let generation = 0;
+let maxGenSeen = 0;
+let simStartTime = Date.now();
+let hoveredCreature = null;
+
+// History for charts
+const history = { speed: [], vision: [], size: [], aggression: [], pop: [] };
+const HISTORY_MAX = 200;
+
+// ═══════════════════════════════════════════════════════════════
+//  RESIZE
+// ═══════════════════════════════════════════════════════════════
+function resize() {
+  const wrap = document.getElementById('canvas-wrap');
+  W = canvas.width = wrap.clientWidth;
+  H = canvas.height = wrap.clientHeight;
+  generateStars();
+}
+window.addEventListener('resize', resize);
+
+// ═══════════════════════════════════════════════════════════════
+//  STARS (background)
+// ═══════════════════════════════════════════════════════════════
+function generateStars() {
+  stars = [];
+  for (let i = 0; i < CFG.starCount; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: Math.random() * 1.2 + 0.3,
+      a: Math.random() * 0.5 + 0.2,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+function drawStars() {
+  for (const s of stars) {
+    const flicker = 0.5 + 0.5 * Math.sin(tick * 0.01 + s.phase);
+    ctx.globalAlpha = s.a * flicker;
+    ctx.fillStyle = '#c0d0ff';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DNA helpers
+// ═══════════════════════════════════════════════════════════════
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function randomDNA() {
+  return {
+    speed:      clamp(Math.random() * 0.6 + 0.3, 0.1, 3),
+    vision:     clamp(Math.random() * 60 + 30, 10, 200),
+    size:       clamp(Math.random() * 4 + 3, 2, 15),
+    metabolism: clamp(Math.random() * 0.3 + 0.1, 0.05, 1),
+    aggression: clamp(Math.random(), 0, 1),
+  };
+}
+
+function mutateDNA(parent) {
+  const rate = CFG.mutationRate;
+  function m(v, lo, hi) {
+    return clamp(v + (Math.random() - 0.5) * 2 * rate * (hi - lo), lo, hi);
+  }
+  return {
+    speed:      m(parent.speed, 0.1, 3),
+    vision:     m(parent.vision, 10, 200),
+    size:       m(parent.size, 2, 15),
+    metabolism: m(parent.metabolism, 0.05, 1),
+    aggression: m(parent.aggression, 0, 1),
+  };
+}
+
+function dnaToColor(dna) {
+  const r = Math.floor(80 + dna.aggression * 160);
+  const g = Math.floor(80 + (1 - dna.metabolism) * 140);
+  const b = Math.floor(100 + dna.vision / 200 * 140);
+  return `rgb(${r},${g},${b})`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CREATURE
+// ═══════════════════════════════════════════════════════════════
+let nextId = 0;
+
+function createCreature(x, y, dna, gen) {
+  return {
+    id: nextId++,
+    x, y,
+    vx: 0, vy: 0,
+    dna,
+    color: dnaToColor(dna),
+    energy: 80,
+    age: 0,
+    gen: gen || 0,
+    alive: true,
+    attackCD: 0,
+    trail: [],
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  FOOD
+// ═══════════════════════════════════════════════════════════════
+function spawnFood(n) {
+  for (let i = 0; i < n; i++) {
+    foods.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      energy: CFG.foodEnergy,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CORPSE
+// ═══════════════════════════════════════════════════════════════
+function spawnCorpse(c) {
+  corpses.push({
+    x: c.x, y: c.y,
+    energy: Math.max(10, c.dna.size * 5),
+    life: CFG.corpseDecay,
+    color: c.color,
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SIMULATION STEP
+// ═══════════════════════════════════════════════════════════════
+function simStep() {
+  tick++;
+
+  // Spawn food
+  if (tick % 6 === 0) spawnFood(CFG.foodPerTick);
+
+  // Turn corpses into food
+  for (let i = corpses.length - 1; i >= 0; i--) {
+    corpses[i].life--;
+    if (corpses[i].life <= 0) {
+      foods.push({
+        x: corpses[i].x, y: corpses[i].y,
+        energy: corpses[i].energy,
+        phase: Math.random() * Math.PI * 2,
+      });
+      corpses.splice(i, 1);
+    }
+  }
+
+  // Update creatures
+  for (const c of creatures) {
+    if (!c.alive) continue;
+    c.age++;
+    if (c.attackCD > 0) c.attackCD--;
+
+    // Trail
+    if (tick % 3 === 0) {
+      c.trail.push({ x: c.x, y: c.y });
+      if (c.trail.length > 8) c.trail.shift();
+    }
+
+    // Find nearest food
+    let nearestFood = null;
+    let nearestFoodDist = Infinity;
+    for (const f of foods) {
+      const d = Math.hypot(f.x - c.x, f.y - c.y);
+      if (d < c.dna.vision && d < nearestFoodDist) {
+        nearestFood = f;
+        nearestFoodDist = d;
+      }
+    }
+
+    // Find nearest prey (smaller creature if aggressive)
+    let nearestPrey = null;
+    let nearestPreyDist = Infinity;
+    if (c.dna.aggression > 0.3) {
+      for (const other of creatures) {
+        if (other === c || !other.alive) continue;
+        if (other.dna.size >= c.dna.size) continue;
+        const d = Math.hypot(other.x - c.x, other.y - c.y);
+        if (d < c.dna.vision && d < nearestPreyDist) {
+          nearestPrey = other;
+          nearestPreyDist = d;
+        }
+      }
+    }
+
+    // Decide target
+    let tx = c.x, ty = c.y;
+    let hasTarget = false;
+
+    // Aggressive creatures prefer prey when aggression is high enough
+    if (nearestPrey && Math.random() < c.dna.aggression) {
+      tx = nearestPrey.x; ty = nearestPrey.y;
+      hasTarget = true;
+    } else if (nearestFood) {
+      tx = nearestFood.x; ty = nearestFood.y;
+      hasTarget = true;
+    }
+
+    // Move
+    if (hasTarget) {
+      const dx = tx - c.x;
+      const dy = ty - c.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1) {
+        c.vx = (dx / dist) * c.dna.speed * 1.5;
+        c.vy = (dy / dist) * c.dna.speed * 1.5;
+      }
+    } else {
+      // Wander
+      if (tick % 30 === 0 || (c.vx === 0 && c.vy === 0)) {
+        const angle = Math.random() * Math.PI * 2;
+        c.vx = Math.cos(angle) * c.dna.speed * 0.7;
+        c.vy = Math.sin(angle) * c.dna.speed * 0.7;
+      }
+    }
+
+    c.x += c.vx;
+    c.y += c.vy;
+
+    // Wrap edges
+    if (c.x < 0) c.x += W;
+    if (c.x > W) c.x -= W;
+    if (c.y < 0) c.y += H;
+    if (c.y > H) c.y -= H;
+
+    // Energy cost
+    const moveCost = Math.hypot(c.vx, c.vy) * CFG.moveCostFactor * c.dna.size;
+    const metaCost = CFG.baseMeta * c.dna.metabolism;
+    c.energy -= moveCost + metaCost;
+
+    // Eat food
+    for (let i = foods.length - 1; i >= 0; i--) {
+      const f = foods[i];
+      const d = Math.hypot(f.x - c.x, f.y - c.y);
+      if (d < c.dna.size + 4) {
+        c.energy += f.energy;
+        foods.splice(i, 1);
+        break; // one food per tick
+      }
+    }
+
+    // Attack prey
+    if (nearestPrey && nearestPreyDist < c.dna.size + nearestPrey.dna.size + 2 && c.attackCD <= 0) {
+      if (Math.random() < c.dna.aggression) {
+        const stolen = Math.min(nearestPrey.energy, 30);
+        c.energy += stolen * 0.7;
+        nearestPrey.energy -= stolen;
+        c.attackCD = CFG.attackCooldown;
+      }
+    }
+
+    // Reproduce
+    if (c.energy > CFG.reproThreshold && creatures.length < CFG.maxPop) {
+      c.energy -= CFG.reproCost;
+      const childDNA = mutateDNA(c.dna);
+      const childGen = c.gen + 1;
+      if (childGen > maxGenSeen) maxGenSeen = childGen;
+      const offset = c.dna.size + 5;
+      const angle = Math.random() * Math.PI * 2;
+      const child = createCreature(
+        c.x + Math.cos(angle) * offset,
+        c.y + Math.sin(angle) * offset,
+        childDNA,
+        childGen
+      );
+      child.energy = 50;
+      creatures.push(child);
+    }
+
+    // Die
+    if (c.energy <= 0) {
+      c.alive = false;
+      spawnCorpse(c);
+    }
+  }
+
+  // Remove dead
+  creatures = creatures.filter(c => c.alive);
+
+  // Emergency repopulation
+  if (creatures.length < 5) {
+    for (let i = 0; i < 10; i++) {
+      creatures.push(createCreature(
+        Math.random() * W, Math.random() * H,
+        randomDNA(), 0
+      ));
+    }
+  }
+
+  // Record history every 60 ticks
+  if (tick % 60 === 0 && creatures.length > 0) {
+    let sS = 0, sV = 0, sSz = 0, sA = 0;
+    for (const c of creatures) {
+      sS += c.dna.speed;
+      sV += c.dna.vision;
+      sSz += c.dna.size;
+      sA += c.dna.aggression;
+    }
+    const n = creatures.length;
+    history.speed.push(sS / n);
+    history.vision.push(sV / n / 200);   // normalize to 0-1
+    history.size.push(sSz / n / 15);      // normalize to 0-1
+    history.aggression.push(sA / n);
+    history.pop.push(n);
+
+    if (history.speed.length > HISTORY_MAX) {
+      history.speed.shift();
+      history.vision.shift();
+      history.size.shift();
+      history.aggression.shift();
+      history.pop.shift();
+    }
+  }
+
+  generation = maxGenSeen;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DRAW
+// ═══════════════════════════════════════════════════════════════
+function draw() {
+  // Fade trail effect
+  ctx.fillStyle = 'rgba(10,10,18,0.25)';
+  ctx.fillRect(0, 0, W, H);
+
+  drawStars();
+
+  // Food (pulsing)
+  for (const f of foods) {
+    const pulse = 1 + 0.2 * Math.sin(tick * 0.05 + f.phase);
+    const r = 3 * pulse;
+    ctx.beginPath();
+    ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#40e070';
+    ctx.shadowColor = '#40e070';
+    ctx.shadowBlur = 8;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  // Corpses
+  for (const cp of corpses) {
+    const alpha = cp.life / CFG.corpseDecay * 0.5;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(cp.x, cp.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#884444';
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // Creatures
+  for (const c of creatures) {
+    // Trail
+    for (let i = 0; i < c.trail.length; i++) {
+      const alpha = (i / c.trail.length) * CFG.trailAlpha;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(c.trail[i].x, c.trail[i].y, c.dna.size * 0.5, 0, Math.PI * 2);
+      ctx.fillStyle = c.color;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Body glow
+    const glow = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, c.dna.size * 2.5);
+    glow.addColorStop(0, c.color);
+    glow.addColorStop(1, 'transparent');
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, c.dna.size * 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = glow;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Body
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, c.dna.size, 0, Math.PI * 2);
+    ctx.fillStyle = c.color;
+    ctx.shadowColor = c.color;
+    ctx.shadowBlur = 6;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Energy bar
+    const barW = c.dna.size * 2;
+    const barH = 2;
+    const barX = c.x - barW / 2;
+    const barY = c.y - c.dna.size - 5;
+    const pct = clamp(c.energy / CFG.reproThreshold, 0, 1);
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = pct > 0.7 ? '#40e070' : pct > 0.3 ? '#e0c040' : '#e04040';
+    ctx.fillRect(barX, barY, barW * pct, barH);
+
+    // Vision ring for hovered creature
+    if (hoveredCreature === c) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.dna.vision, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(126,184,255,0.25)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CHARTS
+// ═══════════════════════════════════════════════════════════════
+function drawCharts() {
+  drawGeneChart();
+  drawPopChart();
+}
+
+function drawGeneChart() {
+  const cvs = document.getElementById('chart-genes');
+  const cctx = cvs.getContext('2d');
+  cvs.width = cvs.clientWidth;
+  cvs.height = cvs.clientHeight;
+  const w = cvs.width, h = cvs.height;
+  cctx.clearRect(0, 0, w, h);
+  cctx.fillStyle = '#0c0c1e';
+  cctx.fillRect(0, 0, w, h);
+
+  // Grid lines
+  cctx.strokeStyle = '#1a1a2e';
+  cctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = (h / 4) * i;
+    cctx.beginPath();
+    cctx.moveTo(0, y);
+    cctx.lineTo(w, y);
+    cctx.stroke();
+  }
+
+  const series = [
+    { data: history.speed, color: '#f06060', max: 3 },
+    { data: history.vision, color: '#60c0f0', max: 1 },
+    { data: history.size, color: '#f0c040', max: 1 },
+    { data: history.aggression, color: '#c060f0', max: 1 },
+  ];
+
+  for (const s of series) {
+    if (s.data.length < 2) continue;
+    cctx.beginPath();
+    cctx.strokeStyle = s.color;
+    cctx.lineWidth = 1.5;
+    for (let i = 0; i < s.data.length; i++) {
+      const x = (i / (s.data.length - 1)) * w;
+      const y = h - (s.data[i] / s.max) * h * 0.9 - h * 0.05;
+      if (i === 0) cctx.moveTo(x, y);
+      else cctx.lineTo(x, y);
+    }
+    cctx.stroke();
+  }
+}
+
+function drawPopChart() {
+  const cvs = document.getElementById('chart-pop');
+  const cctx = cvs.getContext('2d');
+  cvs.width = cvs.clientWidth;
+  cvs.height = cvs.clientHeight;
+  const w = cvs.width, h = cvs.height;
+  cctx.clearRect(0, 0, w, h);
+  cctx.fillStyle = '#0c0c1e';
+  cctx.fillRect(0, 0, w, h);
+
+  if (history.pop.length < 2) return;
+
+  const maxP = Math.max(...history.pop, 10);
+
+  // Grid
+  cctx.strokeStyle = '#1a1a2e';
+  cctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = (h / 4) * i;
+    cctx.beginPath();
+    cctx.moveTo(0, y);
+    cctx.lineTo(w, y);
+    cctx.stroke();
+  }
+
+  // Fill
+  cctx.beginPath();
+  for (let i = 0; i < history.pop.length; i++) {
+    const x = (i / (history.pop.length - 1)) * w;
+    const y = h - (history.pop[i] / maxP) * h * 0.9 - h * 0.05;
+    if (i === 0) cctx.moveTo(x, y);
+    else cctx.lineTo(x, y);
+  }
+  cctx.lineTo(w, h);
+  cctx.lineTo(0, h);
+  cctx.closePath();
+  cctx.fillStyle = 'rgba(58,123,213,0.15)';
+  cctx.fill();
+
+  // Line
+  cctx.beginPath();
+  cctx.strokeStyle = '#3a7bd5';
+  cctx.lineWidth = 1.5;
+  for (let i = 0; i < history.pop.length; i++) {
+    const x = (i / (history.pop.length - 1)) * w;
+    const y = h - (history.pop[i] / maxP) * h * 0.9 - h * 0.05;
+    if (i === 0) cctx.moveTo(x, y);
+    else cctx.lineTo(x, y);
+  }
+  cctx.stroke();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  UI
+// ═══════════════════════════════════════════════════════════════
+function updateUI() {
+  document.getElementById('st-gen').textContent = generation;
+  document.getElementById('st-pop').textContent = creatures.length;
+  const elapsed = Math.floor((Date.now() - simStartTime) / 1000);
+  const m = Math.floor(elapsed / 60);
+  const s = (elapsed % 60).toString().padStart(2, '0');
+  document.getElementById('st-time').textContent = `${m}:${s}`;
+}
+
+// Tooltip on click
+canvas.addEventListener('click', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  let found = null;
+  let bestDist = Infinity;
+  for (const c of creatures) {
+    const d = Math.hypot(c.x - mx, c.y - my);
+    if (d < c.dna.size + 10 && d < bestDist) {
+      found = c;
+      bestDist = d;
+    }
+  }
+
+  if (found) {
+    showTooltip(found, e.clientX, e.clientY);
+  } else {
+    tooltip.style.display = 'none';
+    hoveredCreature = null;
+  }
+});
+
+function showTooltip(c, px, py) {
+  hoveredCreature = c;
+  const genes = [
+    { name: 'Speed', val: c.dna.speed, max: 3, color: '#f06060' },
+    { name: 'Vision', val: c.dna.vision, max: 200, color: '#60c0f0' },
+    { name: 'Size', val: c.dna.size, max: 15, color: '#f0c040' },
+    { name: 'Metabolism', val: c.dna.metabolism, max: 1, color: '#60f0a0' },
+    { name: 'Aggression', val: c.dna.aggression, max: 1, color: '#c060f0' },
+  ];
+
+  let html = `<h3>Criatura #${c.id}</h3>`;
+  html += `<div class="gene"><span>Geracao</span><span>${c.gen}</span></div>`;
+  html += `<div class="gene"><span>Idade</span><span>${c.age}</span></div>`;
+  html += `<div class="gene"><span>Energia</span><span>${c.energy.toFixed(1)}</span></div>`;
+  html += '<hr style="border:none;border-top:1px solid #222;margin:6px 0">';
+
+  for (const g of genes) {
+    const pct = (g.val / g.max * 100).toFixed(0);
+    html += `<div class="gene"><span>${g.name}</span><span>${g.val.toFixed(2)}</span></div>`;
+    html += `<div class="bar-wrap"><div class="bar" style="width:${pct}%;background:${g.color}"></div></div>`;
+  }
+
+  html += `<div class="gene" style="margin-top:6px"><span>Cor</span><span style="color:${c.color}">\u25CF ${c.color}</span></div>`;
+
+  tooltip.innerHTML = html;
+  tooltip.style.display = 'block';
+
+  // Position
+  const wrapRect = document.getElementById('canvas-wrap').getBoundingClientRect();
+  let tx = px - wrapRect.left + 15;
+  let ty = py - wrapRect.top + 15;
+  if (tx + 220 > wrapRect.width) tx = tx - 240;
+  if (ty + 300 > wrapRect.height) ty = ty - 310;
+  tooltip.style.left = tx + 'px';
+  tooltip.style.top = ty + 'px';
+}
+
+// Controls
+document.getElementById('btn-pause').addEventListener('click', function() {
+  paused = !paused;
+  this.textContent = paused ? '\u25B6 Retomar' : '\u23F8 Pausar';
+  this.classList.toggle('active', paused);
+});
+
+document.getElementById('btn-speed').addEventListener('click', function() {
+  speedUp = !speedUp;
+  this.classList.toggle('active', speedUp);
+});
+
+document.getElementById('btn-reset').addEventListener('click', resetWorld);
+
+document.getElementById('sl-food').addEventListener('input', function() {
+  CFG.foodPerTick = parseInt(this.value);
+  document.getElementById('sl-food-val').textContent = this.value;
+});
+
+document.getElementById('sl-mut').addEventListener('input', function() {
+  CFG.mutationRate = parseInt(this.value) / 100;
+  document.getElementById('sl-mut-val').textContent = this.value;
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  INIT / RESET
+// ═══════════════════════════════════════════════════════════════
+function resetWorld() {
+  creatures = [];
+  foods = [];
+  corpses = [];
+  tick = 0;
+  generation = 0;
+  maxGenSeen = 0;
+  nextId = 0;
+  simStartTime = Date.now();
+  history.speed.length = 0;
+  history.vision.length = 0;
+  history.size.length = 0;
+  history.aggression.length = 0;
+  history.pop.length = 0;
+  hoveredCreature = null;
+  tooltip.style.display = 'none';
+
+  // Clear canvas fully
+  ctx.fillStyle = '#0a0a12';
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < CFG.initialPop; i++) {
+    creatures.push(createCreature(
+      Math.random() * W,
+      Math.random() * H,
+      randomDNA(),
+      0
+    ));
+  }
+  spawnFood(50);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MAIN LOOP
+// ═══════════════════════════════════════════════════════════════
+let chartTimer = 0;
+
+function loop() {
+  if (!paused) {
+    const steps = speedUp ? 5 : 1;
+    for (let i = 0; i < steps; i++) simStep();
+    draw();
+  }
+
+  chartTimer++;
+  if (chartTimer % 30 === 0) {
+    updateUI();
+    drawCharts();
+  }
+
+  requestAnimationFrame(loop);
+}
+
+resize();
+resetWorld();
+loop();
+</script>
+</body>
+</html>
